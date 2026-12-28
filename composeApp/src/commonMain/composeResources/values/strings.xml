@@ -461,6 +461,7 @@
     <string name="settings_streaming_format_title">Streaming music format</string>
     <string name="settings_streaming_format_subtitle_current">Preferred codec and container for music streaming. Current: %1$s</string>
     <string name="settings_streaming_quality_title">Streaming music quality</string>
+    <string name="settings_streaming_quality_subtitle">Current: %1$s • Best: 128–256 kbps opus • Save data: 96 kbps (music), 44 kbps (audiobooks)</string>
     <string name="settings_subtitle_current">Current: %1$s</string>
     <string name="settings_enable_music_caching_title">Enable music caching</string>
     <string name="settings_enable_music_caching_subtitle">Store streamed audio locally to speed up repeat playback.</string>

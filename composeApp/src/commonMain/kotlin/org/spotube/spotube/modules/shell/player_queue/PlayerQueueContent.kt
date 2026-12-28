@@ -647,6 +647,18 @@ private fun QueueItemRow(
                 Spacer(modifier = Modifier.width(row.trailingSpacing))
             }
 
+            if (!isReadOnly && !item.isCurrent) {
+                MillenniumIconButton(
+                    onClick = onRemoveClick,
+                    style = MillenniumIconButtonStyle.Quiet
+                ) {
+                    AppIcon(
+                        Iconsax.IconsaxCloseSquare,
+                        contentDescription = stringResource(Res.string.queue_remove_from_queue)
+                    )
+                }
+            }
+
             if (hasMenuActions) {
                 AdaptiveDropdownBottomSheet(
                     expanded = buttonMenuOpen,
