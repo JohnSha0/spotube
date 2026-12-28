@@ -80,6 +80,7 @@ import org.spotube.spotube.resources.iconsax.IconsaxCloseSquare
 import org.spotube.spotube.resources.iconsax.IconsaxDirectboxReceive
 import org.spotube.spotube.resources.iconsax.IconsaxDragHandle
 import org.spotube.spotube.resources.iconsax.IconsaxMusicPlaylist
+import org.spotube.spotube.resources.iconsax.IconsaxMusicFilter
 import org.spotube.spotube.resources.iconsax.IconsaxMusicSquareRemove
 import org.spotube.spotube.resources.iconsax.IconsaxNext
 import org.spotube.spotube.resources.iconsax.IconsaxPlay
@@ -242,6 +243,7 @@ fun PlayerQueueContent(
                                 reorderScope = if (isFiltered || isReadOnly) null else this,
                                 onPlayClick = { viewModel.playQueueItem(item.originalIndex) },
                                 onPlayNextClick = { viewModel.moveQueueItemNext(item.originalIndex) },
+                                onMoveToPriorityClick = { viewModel.moveToPriorityQueue(item.originalIndex) },
                                 onAddToPlaylistClick = { viewModel.openAddToPlaylist(item) },
                                 onDownloadClick = { item.streamingTrack?.let(viewModel::downloadTrack) },
                                 onGoToAlbumClick = {
@@ -441,6 +443,7 @@ private fun QueueItemRow(
     reorderScope: sh.calvin.reorderable.ReorderableCollectionItemScope?,
     onPlayClick: () -> Unit,
     onPlayNextClick: () -> Unit,
+    onMoveToPriorityClick: () -> Unit = {},
     onAddToPlaylistClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onGoToAlbumClick: () -> Unit,
@@ -476,6 +479,15 @@ private fun QueueItemRow(
                         onClick = onPlayNextClick
                     )
                 )
+                if (!item.isPriority) {
+                    add(
+                        AdaptiveMenuItem(
+                            icon = Iconsax.IconsaxMusicFilter,
+                            label = stringResource(Res.string.queue_move_to_priority),
+                            onClick = onMoveToPriorityClick
+                        )
+                    )
+                }
             }
             if (item.streamingTrack != null || item.localTrackPath != null) {
                 add(

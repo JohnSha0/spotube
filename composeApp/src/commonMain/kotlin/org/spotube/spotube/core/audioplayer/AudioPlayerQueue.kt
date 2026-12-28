@@ -29,6 +29,8 @@ interface AudioPlayerQueue {
 	val collectionHistoryFlow: StateFlow<List<QueueCollectionEntry>>
 	val lazyQueueProgressFlow: StateFlow<LazyQueueProgress?>
 		get() = MutableStateFlow(null)
+	val priorityQueueUrlsFlow: StateFlow<List<String>>
+		get() = MutableStateFlow(emptyList())
 
 	suspend fun load(
 		entries: List<QueueEntry>,
@@ -55,6 +57,8 @@ interface AudioPlayerQueue {
 		addAllToQueue(entries, collectionEntry)
 	}
 	suspend fun addAllAfterCurrent(entries: List<QueueEntry>)
+	suspend fun moveToPriorityQueue(entry: QueueEntry) = Unit
+	suspend fun clearPriorityQueue() = Unit
 	suspend fun removeFromQueue(entry: QueueEntry)
 	suspend fun removeFromQueueByMediaUrl(mediaUrl: String)
 	suspend fun move(fromIndex: Int, toIndex: Int)

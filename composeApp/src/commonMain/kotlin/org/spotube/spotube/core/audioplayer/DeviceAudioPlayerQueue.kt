@@ -75,6 +75,7 @@ class DeviceAudioPlayerQueue(
     private val currentCollectionEntryState = MutableStateFlow<QueueCollectionEntry?>(null)
     private val collectionHistoryState = MutableStateFlow<List<QueueCollectionEntry>>(emptyList())
     private val lazyQueueProgressState = MutableStateFlow<LazyQueueProgress?>(null)
+    private val priorityQueueUrlsState = MutableStateFlow<List<String>>(emptyList())
 
     private val pagerMutex = Mutex()
     @Volatile
@@ -120,6 +121,9 @@ class DeviceAudioPlayerQueue(
     override val lazyQueueProgressFlow: StateFlow<LazyQueueProgress?> =
         lazyQueueProgressState.asStateFlow()
 
+    override val priorityQueueUrlsFlow: StateFlow<List<String>> =
+        priorityQueueUrlsState.asStateFlow()
+
     @OptIn(FlowPreview::class)
     private fun startBackgroundCollectors() {
         scope.launch {
@@ -156,8 +160,11 @@ class DeviceAudioPlayerQueue(
         }
 
         scope.launch {
-            audioPlayer.currentMediaItemFlow.collect {
+            audioPlayer.currentMediaItemFlow.collect { currentMedia ->
                 logger.d { "Current media item changed, scheduling queue state persistence" }
+                if (currentMedia != null && currentMedia.url in priorityQueueUrlsState.value) {
+                    priorityQueueUrlsState.update { it - currentMedia.url }
+                }
                 persistTrigger.tryEmit(Unit)
             }
         }
@@ -236,6 +243,7 @@ class DeviceAudioPlayerQueue(
             if (mediaItems.isEmpty()) 0 else startPosition.coerceIn(0, mediaItems.lastIndex)
         logger.d { "Normalized start position: $startPosition -> $normalizedStartPosition" }
         entryByMediaUrl.value = entriesByUrl(resolved)
+        priorityQueueUrlsState.value = emptyList()
         updateCollectionContext(collectionEntry)
         audioPlayer.load(mediaItems, autoPlay, normalizedStartPosition)
         pagerMutex.withLock { attachPager(pager, mediaItems.size) }
@@ -401,15 +409,44 @@ class DeviceAudioPlayerQueue(
         }
     }
 
+    private fun currentTrackIndex(): Int {
+        val currentUrl = audioPlayer.currentMediaItemFlow.value?.url ?: return -1
+        return audioPlayer.playlistFlow.value.indexOfFirst { it.url == currentUrl }
+    }
+
+    private fun activePriorityCount(): Int {
+        val playlistUrls = audioPlayer.playlistFlow.value.mapTo(HashSet()) { it.url }
+        return priorityQueueUrlsState.value.count { it in playlistUrls }
+    }
+
+    private suspend fun insertIntoPriorityQueueEnd(mediaItem: MediaItem) {
+        val currentIndex = currentTrackIndex()
+        if (audioPlayer.playlistFlow.value.isEmpty() || currentIndex < 0) {
+            audioPlayer.addMediaItem(mediaItem)
+            priorityQueueUrlsState.update { (it - mediaItem.url) + mediaItem.url }
+            return
+        }
+
+        val priorityCount = activePriorityCount()
+        audioPlayer.insertMediaItemAtNextIndex(mediaItem)
+        if (priorityCount > 0) {
+            val targetIndex = (currentIndex + 1 + priorityCount).coerceAtMost(audioPlayer.playlistFlow.value.lastIndex)
+            if (targetIndex > currentIndex + 1) {
+                audioPlayer.moveMediaItem(currentIndex + 1, targetIndex)
+            }
+        }
+        priorityQueueUrlsState.update { (it - mediaItem.url) + mediaItem.url }
+    }
+
     override suspend fun addToQueue(entry: QueueEntry) {
         val mediaItem = entry.toMediaItem() ?: run {
             logger.w { "addToQueue: skipping entry with blank url" }
             return
         }
         markUserMutation()
-        logger.d { "Adding entry to queue: ${mediaItem.title}" }
+        logger.d { "Adding entry to priority queue: ${mediaItem.title}" }
         entryByMediaUrl.update { it + (mediaItem.url to entry) }
-        audioPlayer.addMediaItem(mediaItem)
+        insertIntoPriorityQueueEnd(mediaItem)
         persistQueueStateIfReady()
         logger.d { "Entry added successfully" }
     }
@@ -462,7 +499,13 @@ class DeviceAudioPlayerQueue(
             entryByMediaUrl.update { it + entriesByUrl(resolved) }
 
             updateCollectionContext(collectionEntry)
-            audioPlayer.addMediaItems(mediaItems)
+            if (collectionEntry != null || audioPlayer.playlistFlow.value.isEmpty() || currentTrackIndex() < 0) {
+                audioPlayer.addMediaItems(mediaItems)
+            } else {
+                mediaItems.forEach { mediaItem ->
+                    insertIntoPriorityQueueEnd(mediaItem)
+                }
+            }
             persistQueueStateIfReady()
         }
 
@@ -486,7 +529,7 @@ class DeviceAudioPlayerQueue(
         }
 
         markUserMutation()
-        logger.i { "Adding ${entries.size} entries after current position" }
+        logger.i { "Adding ${entries.size} entries at beginning of priority queue" }
         val resolved = resolveMediaItems(entries)
         if (resolved.isEmpty()) {
             logger.w { "addAllAfterCurrent: all entries had blank urls, skipping" }
@@ -495,9 +538,46 @@ class DeviceAudioPlayerQueue(
         val mediaItems = resolved.map { it.first }
         entryByMediaUrl.update { it + entriesByUrl(resolved) }
         audioPlayer.insertMediaItemsAtNextIndex(mediaItems)
+        val insertedUrls = mediaItems.map { it.url }
+        priorityQueueUrlsState.update { existing ->
+            insertedUrls + existing.filterNot { it in insertedUrls }
+        }
 
         persistQueueStateIfReady()
-        logger.d { "All entries added after current successfully" }
+        logger.d { "All entries added at beginning of priority queue successfully" }
+    }
+
+    override suspend fun moveToPriorityQueue(entry: QueueEntry) {
+        val mediaItem = entry.toMediaItem() ?: return
+        val playlist = audioPlayer.playlistFlow.value
+        val existingIndex = playlist.indexOfFirst { it.url == mediaItem.url }
+        val currentIndex = currentTrackIndex()
+        if (existingIndex < 0 || currentIndex < 0 || existingIndex == currentIndex) return
+
+        markUserMutation()
+        entryByMediaUrl.update { it + (mediaItem.url to entry) }
+        val priorityCount = activePriorityCount()
+        val rawTarget = (currentIndex + 1 + priorityCount).coerceAtMost(playlist.lastIndex)
+        val moveTarget = if (existingIndex < rawTarget) rawTarget - 1 else rawTarget
+        if (existingIndex != moveTarget) {
+            audioPlayer.moveMediaItem(existingIndex, moveTarget)
+        }
+        priorityQueueUrlsState.update { (it - mediaItem.url) + mediaItem.url }
+        persistQueueStateIfReady()
+    }
+
+    override suspend fun clearPriorityQueue() {
+        val urls = priorityQueueUrlsState.value.toList()
+        if (urls.isEmpty()) return
+        markUserMutation()
+        urls.forEach { url ->
+            val mediaItem = audioPlayer.playlistFlow.value.firstOrNull { it.url == url }
+            if (mediaItem != null) {
+                audioPlayer.removeMediaItem(mediaItem)
+            }
+        }
+        priorityQueueUrlsState.value = emptyList()
+        persistQueueStateIfReady()
     }
 
     override suspend fun removeFromQueue(entry: QueueEntry) {
@@ -515,6 +595,7 @@ class DeviceAudioPlayerQueue(
         logger.d { "Removing media item from queue: ${mediaItem.title}" }
         audioPlayer.removeMediaItem(mediaItem)
         entryByMediaUrl.update { it - mediaUrl }
+        priorityQueueUrlsState.update { it - mediaUrl }
         persistQueueStateIfReady()
         logger.d { "Media item removed successfully" }
     }
@@ -574,6 +655,7 @@ class DeviceAudioPlayerQueue(
         logger.i { "Clearing queue and collection history" }
         pagerMutex.withLock { detachActivePager() }
         entryByMediaUrl.value = emptyMap()
+        priorityQueueUrlsState.value = emptyList()
         currentCollectionEntryState.value = null
         collectionHistoryState.value = emptyList()
         audioPlayer.load(emptyList(), autoPlay = false, startPosition = 0)
