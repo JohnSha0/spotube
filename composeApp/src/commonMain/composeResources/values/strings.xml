@@ -30,6 +30,8 @@
     <string name="queue_play_next">Play next</string>
     <string name="queue_move_to_priority">Add to Priority Queue</string>
     <string name="queue_priority_badge">Queued</string>
+    <string name="queue_yield_cpu">Yield CPU (nice +15)</string>
+    <string name="queue_yield_cpu_done">CPU priority lowered (+15)</string>
     <string name="queue_go_to_artist">Go to artist</string>
     <string name="queue_filter_queue">Filter queue...</string>
     <string name="queue_no_queue_entries">No queue entries</string>

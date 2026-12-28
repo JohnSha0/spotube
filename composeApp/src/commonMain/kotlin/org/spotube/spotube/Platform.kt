@@ -33,6 +33,9 @@ expect fun openUrlInBrowser(url: String)
 /** Like [openUrlInBrowser], but waits to see whether something opened it. Never throws. */
 expect suspend fun tryOpenUrlInBrowser(url: String): Boolean
 
+/** Lowers the current process CPU scheduling priority (e.g. `renice +15` on Linux/macOS). */
+expect fun lowerProcessPriority(): Boolean
+
 fun Platform.isDesktop(): Boolean {
     return type == PlatformType.Windows ||
             type == PlatformType.Linux ||

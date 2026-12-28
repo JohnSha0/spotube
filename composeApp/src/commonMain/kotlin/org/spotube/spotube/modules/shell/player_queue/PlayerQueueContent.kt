@@ -79,6 +79,10 @@ import org.spotube.spotube.resources.iconsax.IconsaxCd
 import org.spotube.spotube.resources.iconsax.IconsaxCloseSquare
 import org.spotube.spotube.resources.iconsax.IconsaxDirectboxReceive
 import org.spotube.spotube.resources.iconsax.IconsaxDragHandle
+import org.spotube.spotube.PlatformType
+import org.spotube.spotube.getPlatform
+import org.spotube.spotube.lowerProcessPriority
+import org.spotube.spotube.resources.iconsax.IconsaxVerticalSetting
 import org.spotube.spotube.resources.iconsax.IconsaxMusicPlaylist
 import org.spotube.spotube.resources.iconsax.IconsaxMusicFilter
 import org.spotube.spotube.resources.iconsax.IconsaxMusicSquareRemove
@@ -216,6 +220,29 @@ fun PlayerQueueContent(
                             AppIcon(
                                 Iconsax.IconsaxTrash,
                                 contentDescription = stringResource(Res.string.queue_clear_queue)
+                            )
+                        }
+                    }
+                }
+                val platformType = remember { getPlatform().type }
+                if (platformType == PlatformType.Linux || platformType == PlatformType.MacOS) {
+                    var cpuYielded by remember { mutableStateOf(false) }
+                    val yieldLabel = stringResource(
+                        if (cpuYielded) Res.string.queue_yield_cpu_done else Res.string.queue_yield_cpu
+                    )
+                    MillenniumTooltip(yieldLabel) {
+                        MillenniumIconButton(
+                            onClick = {
+                                if (!cpuYielded && lowerProcessPriority()) {
+                                    cpuYielded = true
+                                }
+                            },
+                            style = MillenniumIconButtonStyle.Quiet
+                        ) {
+                            AppIcon(
+                                Iconsax.IconsaxVerticalSetting,
+                                contentDescription = yieldLabel,
+                                tint = if (cpuYielded) AppTheme.colors.primary else AppTheme.colors.onSurface
                             )
                         }
                     }

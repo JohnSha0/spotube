@@ -251,6 +251,11 @@ class DeviceAudioPlayerQueue(
         if (pager != null && pager.hasMore && (mediaItems.size - normalizedStartPosition - 1) <= LAZY_LOOKAHEAD_THRESHOLD) {
             scheduleNextLazyBatch()
         }
+        if (collectionEntry is QueueCollectionEntry.SavedTracks && entries.size > 1) {
+            scope.launch {
+                injectLikedSongsEnhancedShuffle(entries)
+            }
+        }
         logger.i { "Queue loaded successfully" }
     }
 
@@ -687,6 +692,62 @@ class DeviceAudioPlayerQueue(
     private var isFetchingRecommendations = false
     @Volatile
     private var endlessPlaybackSuppressed = false
+
+    private suspend fun injectLikedSongsEnhancedShuffle(initialEntries: List<QueueEntry>) {
+        val settings = settingsProvider.settingsState.value ?: return
+        if (!settings.enableEndlessPlayback) return
+        if (currentCollectionEntryState.value !is QueueCollectionEntry.SavedTracks) return
+
+        val recentLikedTracks = initialEntries
+            .filterIsInstance<QueueEntry.StreamingTrack>()
+            .take(12)
+        if (recentLikedTracks.isEmpty()) return
+
+        val seedIds = recentLikedTracks.shuffled(Random).take(5).map { it.track.id }
+        val metadataService = pluginProvider.selectedMetadataPlugin.value ?: return
+
+        val recommendations = runCatching {
+            metadataService.use {
+                metadataTrackAPI.recommendationsBasedOnTracks(seedIds, limit = 15)
+            }
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+
+        if (currentCollectionEntryState.value !is QueueCollectionEntry.SavedTracks) return
+
+        val existingIds = queueFlow.value
+            .filterIsInstance<QueueEntry.StreamingTrack>()
+            .mapTo(HashSet()) { it.track.id }
+        val blacklistedTrackIds = blacklistRepository.blacklistedTracks.first().mapTo(HashSet()) { it.id }
+        val blacklistedArtistIds = blacklistRepository.blacklistedArtists.first().mapTo(HashSet()) { it.id }
+
+        val candidates = recommendations.filter { track ->
+            track.id !in existingIds &&
+                track.id !in blacklistedTrackIds &&
+                track.artists.none { it.id in blacklistedArtistIds }
+        }.take(6)
+        if (candidates.isEmpty()) return
+
+        val newEntries = candidates.map { QueueEntry.StreamingTrack(track = it, url = "") }
+        val resolved = resolveMediaItems(newEntries)
+        if (resolved.isEmpty()) return
+
+        entryByMediaUrl.update { it + entriesByUrl(resolved) }
+        resolved.forEach { (mediaItem, _) ->
+            if (currentCollectionEntryState.value !is QueueCollectionEntry.SavedTracks) return
+            val playlistSize = audioPlayer.playlistFlow.value.size
+            val minIndex = (currentTrackIndex() + 1 + activePriorityCount()).coerceAtMost(playlistSize)
+            audioPlayer.addMediaItem(mediaItem)
+            val newLastIndex = audioPlayer.playlistFlow.value.lastIndex
+            if (minIndex < newLastIndex) {
+                val randomTarget = Random.nextInt(minIndex, newLastIndex + 1)
+                if (randomTarget != newLastIndex) {
+                    audioPlayer.moveMediaItem(newLastIndex, randomTarget)
+                }
+            }
+        }
+        persistTrigger.tryEmit(Unit)
+        logger.i { "Enhanced shuffle: interleaved ${resolved.size} recommended tracks into Liked Songs queue" }
+    }
 
     override fun setEndlessPlaybackSuppressed(suppressed: Boolean) {
         endlessPlaybackSuppressed = suppressed

@@ -74,3 +74,12 @@ private fun startSystemOpener(url: String): Process? {
     }
     return runCatching { ProcessBuilder(command).start() }.getOrNull()
 }
+
+actual fun lowerProcessPriority(): Boolean {
+    val type = getPlatform().type
+    if (type != PlatformType.Linux && type != PlatformType.MacOS) return false
+    return runCatching {
+        val pid = ProcessHandle.current().pid().toString()
+        ProcessBuilder("renice", "+15", "-p", pid).start().waitFor() == 0
+    }.getOrDefault(false)
+}

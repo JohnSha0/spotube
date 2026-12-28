@@ -77,6 +77,7 @@ import org.spotube.spotube.core.ui.component.PlaylistCard
 import org.spotube.spotube.core.ui.component.TrackCard
 import org.spotube.spotube.core.ui.component.UserCard
 import org.spotube.spotube.core.ui.component.FeaturedCarousel
+import org.spotube.spotube.core.ui.component.LikedTracksCard
 import org.spotube.spotube.core.ui.component.verticalScrollbar
 import org.spotube.spotube.core.ui.component.cards.PlayableCard
 import org.spotube.spotube.core.ui.component.dragScrollable
@@ -306,6 +307,12 @@ private fun HomeContent(
             }
 
             is HomeScreenState.Data -> {
+                item(key = "home_liked_tracks") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        LikedTracksCard(listMode = true)
+                    }
+                }
+
                 if (state.featuredItems.isNotEmpty()) {
                     item {
                         FeaturedCarousel(items = state.featuredItems)

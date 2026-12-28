@@ -45,3 +45,5 @@ actual suspend fun tryOpenUrlInBrowser(url: String): Boolean = withContext(Dispa
         }
     }
 }
+
+actual fun lowerProcessPriority(): Boolean = false

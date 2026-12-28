@@ -40,3 +40,5 @@ actual fun openUrlInBrowser(url: String) {
 
 /** Starting the activity throws if there is no browser. */
 actual suspend fun tryOpenUrlInBrowser(url: String): Boolean = runCatching { openUrlInBrowser(url) }.isSuccess
+
+actual fun lowerProcessPriority(): Boolean = false
