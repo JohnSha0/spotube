@@ -202,7 +202,7 @@ class StreamingUrlRepository(
                 }
                 val deferred = created!!
                 try {
-                    val result = resolveUncached(
+                    val result = resolveWithFallback(
                         track = track,
                         audioPlugin = audioPlugin,
                         preferredFormat = preferredFormat,
@@ -228,13 +228,47 @@ class StreamingUrlRepository(
             }
         }
 
-        return resolveUncached(
+        return resolveWithFallback(
             track = track,
             audioPlugin = audioPlugin,
             preferredFormat = preferredFormat,
             preferredQuality = preferredQuality,
             useUrlCache = useUrlCache,
             select = ::select).also { noteResolved(trackId, audioPlugin.pluginId, it) }
+    }
+
+    private suspend fun resolveWithFallback(
+        track: MetadataTrack,
+        audioPlugin: org.spotube.spotube.core.zipline.PluginService,
+        preferredFormat: AudioFormat,
+        preferredQuality: AudioQuality,
+        useUrlCache: Boolean,
+        select: (AudioSource.Streamed, String) -> AudioStream?
+    ): StreamInfo? {
+        resolveUncached(
+            track = track,
+            audioPlugin = audioPlugin,
+            preferredFormat = preferredFormat,
+            preferredQuality = preferredQuality,
+            useUrlCache = useUrlCache,
+            select = select
+        )?.let { return it }
+
+        val fallbackPlugin = pluginManager.fallbackAudioPlugin(audioPlugin.pluginId) ?: return null
+        logger.i {
+            "[Resolve ${track.id}] primary plugin=${audioPlugin.pluginId} returned no stream; " +
+                "falling back to ${fallbackPlugin.pluginId}"
+        }
+        // Always bypass playback cache keyed by the primary plugin when serving from fallback,
+        // so switching plugins or retrying the primary later still checks the primary first.
+        return resolveUncached(
+            track = track,
+            audioPlugin = fallbackPlugin,
+            preferredFormat = preferredFormat,
+            preferredQuality = preferredQuality,
+            useUrlCache = false,
+            select = select
+        )
     }
 
     private fun noteResolved(trackId: String, pluginId: String, info: StreamInfo?) {

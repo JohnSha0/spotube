@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
@@ -129,6 +131,12 @@ interface PluginProvider {
  * on the full [PluginManager] (which also owns plugin installation/lifecycle machinery). */
 interface AudioPluginSource {
     val selectedAudioPlugin: StateFlow<PluginService?>
+
+    /**
+     * Optional fallback audio plugin (built-in NewPipe YouTube) used when the selected audio
+     * plugin cannot find or resolve a stream for a track.
+     */
+    suspend fun fallbackAudioPlugin(excludePluginId: String): PluginService? = null
 }
 
 /** Narrow read-only view of the active scrobble plugin, used by consumers that only need
@@ -408,6 +416,21 @@ class PluginManager(
         filterSelectedPluginByType(PluginAbility.LYRICS)
     override val selectedScrobblePlugin =
         filterSelectedPluginByType(PluginAbility.SCROBBLE)
+
+    private val fallbackAudioMutex = Mutex()
+    private var cachedFallbackNewPipeService: PluginService? = null
+
+    override suspend fun fallbackAudioPlugin(excludePluginId: String): PluginService? {
+        if (excludePluginId == NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN.id) return null
+        ziplineServices.value?.values?.firstOrNull { it?.pluginId == NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN.id }?.let { return it }
+        return fallbackAudioMutex.withLock {
+            cachedFallbackNewPipeService ?: runCatching {
+                createService(NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN).also { it.start() }
+            }.onFailure {
+                logger.e(it) { "Failed to start fallback NewPipe YouTube audio plugin" }
+            }.getOrNull()?.also { cachedFallbackNewPipeService = it }
+        }
+    }
 
     fun launchTask(block: suspend CoroutineScope.() -> Unit): Job {
         return scope.launch(block = block)
