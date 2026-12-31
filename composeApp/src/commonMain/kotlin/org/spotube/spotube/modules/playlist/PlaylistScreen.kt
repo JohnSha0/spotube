@@ -242,7 +242,8 @@ fun PlaylistScreen(
                 formats = listOf(PlaylistTransferFormat.JSPF, PlaylistTransferFormat.CSV, PlaylistTransferFormat.M3U8),
                 isExporting = isExporting,
                 onDismiss = viewModel::dismissExportDialog,
-                onFormatSelected = viewModel::requestExport
+                onFormatSelected = viewModel::requestExport,
+                onDownloadTracks = viewModel::downloadAllTracks
             )
         })
 }

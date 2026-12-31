@@ -61,7 +61,8 @@ fun PlaylistExportDialog(
     formats: List<PlaylistTransferFormat> = PlaylistTransferFormat.entries,
     isExporting: Boolean = false,
     onDismiss: () -> Unit,
-    onFormatSelected: (PlaylistTransferFormat) -> Unit
+    onFormatSelected: (PlaylistTransferFormat) -> Unit,
+    onDownloadTracks: (() -> Unit)? = null
 ) {
     if (!visible) return
     val dialogTitle = stringResource(Res.string.playlist_transfer_export_title)
@@ -79,6 +80,28 @@ fun PlaylistExportDialog(
                 style = AppTheme.typography.bodyMedium,
                 color = AppTheme.colors.onSurfaceVariant
             )
+            if (onDownloadTracks != null) {
+                MillenniumListTile(
+                    enabled = !isExporting,
+                    onClick = onDownloadTracks,
+                    leading = {
+                        AppIcon(
+                            imageVector = FeatherIcons.Download,
+                            contentDescription = null,
+                            tint = AppTheme.colors.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    title = { Text(stringResource(Res.string.playlist_download_all_tracks_title)) },
+                    subtitle = {
+                        Text(
+                            stringResource(Res.string.playlist_download_all_tracks_subtitle),
+                            style = AppTheme.typography.bodySmall,
+                            color = AppTheme.colors.onSurfaceVariant
+                        )
+                    }
+                )
+            }
             formats.forEach { format ->
                 MillenniumListTile(
                     enabled = !isExporting,

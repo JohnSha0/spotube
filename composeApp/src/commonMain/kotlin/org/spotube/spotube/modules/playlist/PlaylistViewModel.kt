@@ -65,6 +65,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.spotube.spotube.core.i18n.getString
 import spotube.composeapp.generated.resources.Res
+import spotube.composeapp.generated.resources.playlist_download_all_tracks_queued
 import spotube.composeapp.generated.resources.playlist_remove_track_failed
 import spotube.composeapp.generated.resources.playlist_transfer_default_name
 import spotube.composeapp.generated.resources.playlist_transfer_export_failed
@@ -517,6 +518,26 @@ class PlaylistViewModel(
                     else Res.string.playlist_transfer_export_failed
                 ), isError = !saved)
             )
+        }
+    }
+
+    fun downloadAllTracks() {
+        val data = _state.value as? PlaylistScreenState.Data ?: return
+        _showExportDialog.value = false
+        viewModelScope.launch {
+            val all = if (data.nextPagination != null) {
+                runCatching {
+                    playbackHelper.resolveCollectionTracks(RemoteCollectionType.Playlist, playlistId)
+                }.getOrDefault(data.tracks).ifEmpty { data.tracks }
+            } else {
+                data.tracks
+            }
+            all.forEach { track -> downloadManager.enqueue(track) }
+            if (all.isNotEmpty()) {
+                _toastMessages.trySend(
+                    SnackbarMessage(getString(Res.string.playlist_download_all_tracks_queued, all.size))
+                )
+            }
         }
     }
 

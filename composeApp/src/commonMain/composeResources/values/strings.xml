@@ -205,6 +205,9 @@
     <string name="playlist_transfer_export_description">Choose a standard format to save “%1$s”.</string>
     <string name="playlist_transfer_export_success">Playlist exported</string>
     <string name="playlist_transfer_export_failed">Failed to export playlist</string>
+    <string name="playlist_download_all_tracks_title">Download all tracks (audio files)</string>
+    <string name="playlist_download_all_tracks_subtitle">Save each track as an individual audio file in your Downloads folder</string>
+    <string name="playlist_download_all_tracks_queued">Queued %1$d tracks for download</string>
     <string name="playlist_transfer_format_m3u8">M3U8 (Extended M3U)</string>
     <string name="playlist_transfer_format_m3u8_desc">Standard for local music players (VLC, foobar2000, Poweramp, Navidrome)</string>
     <string name="playlist_transfer_format_jspf">JSPF (Xiph.org JSON)</string>
