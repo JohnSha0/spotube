@@ -187,7 +187,16 @@ internal fun availableAudioQualities(format: AudioFormat, current: AudioQuality)
 
 @Composable
 internal fun AudioFormat.displayLabel(): String {
-    return stringResource(Res.string.settings_audio_format_label, codec.uppercase(), container.uppercase())
+    val base = stringResource(Res.string.settings_audio_format_label, codec.uppercase(), container.uppercase())
+    val hint = when (codec.lowercase()) {
+        "opus" -> "smallest size with best quality"
+        "aac" -> "best balance (quality & compatibility)"
+        "mp3" -> "best for compatibility (works everywhere)"
+        "vorbis" -> "open format, good quality"
+        "flac" -> "best quality (lossless, large files)"
+        else -> null
+    }
+    return if (hint != null) "$base — $hint" else base
 }
 
 internal fun AudioFormat.preferredQuality(): AudioQuality {
@@ -201,14 +210,26 @@ internal fun AudioFormat.resolveQuality(preferred: AudioQuality): AudioQuality {
 @Composable
 internal fun AudioQuality.displayLabel(): String {
     return when (this) {
-        is AudioQuality.Lossy -> stringResource(Res.string.settings_audio_quality_lossy, bitrate / 1000)
+        is AudioQuality.Lossy -> {
+            val kbps = bitrate / 1000
+            val base = stringResource(Res.string.settings_audio_quality_lossy, kbps)
+            val hint = when (kbps) {
+                in 0..64 -> "data saver (audiobooks / podcasts)"
+                in 65..112 -> "small size (good for mobile data)"
+                in 113..192 -> "balanced (good everyday quality)"
+                else -> "best lossy quality"
+            }
+            "$base — $hint"
+        }
         is AudioQuality.Lossless -> {
             val sampleRateLabel = if (sampleRate % 1000 == 0) {
                 "${sampleRate / 1000}"
             } else {
                 "${sampleRate / 1000.0}"
             }
-            stringResource(Res.string.settings_audio_quality_lossless, sampleRateLabel, channels)
+            val base = stringResource(Res.string.settings_audio_quality_lossless, sampleRateLabel, channels)
+            val hint = if (sampleRate >= 48_000) "best quality (hi-res lossless)" else "CD quality (lossless)"
+            "$base — $hint"
         }
     }
 }
