@@ -18,7 +18,14 @@
 package org.spotube.spotube.core.server
 
 import io.github.reactivecircus.cache4k.Cache
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.spotube.spotube.core.diagnostics.Breadcrumbs
+import org.spotube.spotube.core.network.HttpClientFactory
 import org.spotube.plugin_interfaces.plugin_apis.audio.AudioSource
 import org.spotube.plugin_interfaces.plugin_apis.audio.AudioFormat
 import org.spotube.plugin_interfaces.plugin_apis.audio.AudioQuality
@@ -34,8 +41,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -85,7 +96,8 @@ class StreamingUrlRepository(
     private val audioPlayerQueue: AudioPlayerQueue,
     private val matchedTracksRepository: TrackSourceRepository,
     private val settingsRepository: UserSettingsSource,
-    private val streamUrlCacheTtlMs: Long = 20.minutes.inWholeMilliseconds) : KoinComponent {
+    private val streamUrlCacheTtlMs: Long = 20.minutes.inWholeMilliseconds,
+    private val localFallbackResolver: (suspend (MetadataTrack) -> StreamInfo?)? = null) : KoinComponent {
 
     private data class InFlightKey(
         val trackId: String,
@@ -101,6 +113,23 @@ class StreamingUrlRepository(
     private val alternativesCache = Cache.Builder<String, CachedAlternatives>().maximumCacheSize(64).build()
     private val inFlightMutex = Mutex()
     private val inFlightResolutions = mutableMapOf<InFlightKey, CompletableDeferred<StreamInfo?>>()
+    private val _resolvedSources = MutableStateFlow<Map<String, String>>(emptyMap())
+    val resolvedSources: StateFlow<Map<String, String>> = _resolvedSources.asStateFlow()
+
+    private fun recordResolvedSource(trackId: String, sourceLabel: String) {
+        _resolvedSources.update { current ->
+            val updated = LinkedHashMap<String, String>(current.size + 1)
+            for ((k, v) in current) {
+                if (k != trackId) updated[k] = v
+            }
+            updated[trackId] = sourceLabel
+            while (updated.size > 64) {
+                val oldestKey = updated.keys.firstOrNull() ?: break
+                updated.remove(oldestKey)
+            }
+            updated
+        }
+    }
 
     suspend fun resolveStreamInfo(
         trackId: String,
@@ -165,6 +194,10 @@ class StreamingUrlRepository(
 
         if (useUrlCache && !forceRefresh) {
             getCachedStreamUrl(trackId, preferredFormat, preferredQuality, audioPlugin.pluginId)?.let { cached ->
+                recordResolvedSource(
+                    trackId,
+                    pluginManager.audioPluginDisplayName(audioPlugin.pluginId) ?: audioPlugin.pluginId
+                )
                 logger.i {
                     "[Resolve $trackId] cache hit: codec=${cached.codec} container=${cached.container} " +
                         "protocol=${cached.protocol} ${urlSummary(cached.url)}"
@@ -252,23 +285,108 @@ class StreamingUrlRepository(
             preferredQuality = preferredQuality,
             useUrlCache = useUrlCache,
             select = select
-        )?.let { return it }
-
-        val fallbackPlugin = pluginManager.fallbackAudioPlugin(audioPlugin.pluginId) ?: return null
-        logger.i {
-            "[Resolve ${track.id}] primary plugin=${audioPlugin.pluginId} returned no stream; " +
-                "falling back to ${fallbackPlugin.pluginId}"
+        )?.let {
+            recordResolvedSource(
+                track.id,
+                pluginManager.audioPluginDisplayName(audioPlugin.pluginId) ?: audioPlugin.pluginId
+            )
+            return it
         }
-        // Always bypass playback cache keyed by the primary plugin when serving from fallback,
-        // so switching plugins or retrying the primary later still checks the primary first.
-        return resolveUncached(
-            track = track,
-            audioPlugin = fallbackPlugin,
-            preferredFormat = preferredFormat,
-            preferredQuality = preferredQuality,
-            useUrlCache = false,
-            select = select
-        )
+
+        val fallbackIds = pluginManager.fallbackAudioPluginIds(audioPlugin.pluginId)
+        if (fallbackIds.isNotEmpty()) {
+            for (fallbackId in fallbackIds) {
+                val fallbackPlugin = pluginManager.getOrStartFallbackAudioPlugin(fallbackId) ?: continue
+                logger.i {
+                    "[Resolve ${track.id}] primary plugin=${audioPlugin.pluginId} returned no stream; " +
+                        "trying fallback=${fallbackPlugin.pluginId}"
+                }
+                // Always bypass playback cache keyed by the primary plugin when serving from fallback,
+                // so switching plugins or retrying the primary later still checks the primary first.
+                resolveUncached(
+                    track = track,
+                    audioPlugin = fallbackPlugin,
+                    preferredFormat = preferredFormat,
+                    preferredQuality = preferredQuality,
+                    useUrlCache = false,
+                    select = select
+                )?.let {
+                    recordResolvedSource(
+                        track.id,
+                        pluginManager.audioPluginDisplayName(fallbackPlugin.pluginId) ?: fallbackPlugin.pluginId
+                    )
+                    return it
+                }
+            }
+        } else {
+            val fallbackPlugin = pluginManager.fallbackAudioPlugin(audioPlugin.pluginId)
+            if (fallbackPlugin != null) {
+                logger.i {
+                    "[Resolve ${track.id}] primary plugin=${audioPlugin.pluginId} returned no stream; " +
+                        "falling back to ${fallbackPlugin.pluginId}"
+                }
+                resolveUncached(
+                    track = track,
+                    audioPlugin = fallbackPlugin,
+                    preferredFormat = preferredFormat,
+                    preferredQuality = preferredQuality,
+                    useUrlCache = false,
+                    select = select
+                )?.let {
+                    recordResolvedSource(
+                        track.id,
+                        pluginManager.audioPluginDisplayName(fallbackPlugin.pluginId) ?: fallbackPlugin.pluginId
+                    )
+                    return it
+                }
+            }
+        }
+
+        logger.i {
+            "[Resolve ${track.id}] all fallback plugins returned no stream; trying local Telegram bridge"
+        }
+        val bridgeResult = localFallbackResolver?.invoke(track) ?: resolveViaLocalBridge(track)
+        if (bridgeResult != null) {
+            recordResolvedSource(track.id, "Telegram Bot (@MakPlayMusicBot)")
+        }
+        return bridgeResult
+    }
+
+    private suspend fun resolveViaLocalBridge(track: MetadataTrack): StreamInfo? {
+        val httpClient = runCatching { getKoin().get<HttpClientFactory>().default }.getOrNull() ?: return null
+        val spotifyUrl = track.externalUri?.takeIf { it.startsWith("http") }
+            ?: "https://open.spotify.com/track/${track.id}"
+        val artists = track.artists.joinToString(", ") { it.name }
+
+        return runCatching {
+            withTimeoutOrNull(LOCAL_BRIDGE_TIMEOUT) {
+                val response = httpClient.get(LOCAL_BRIDGE_RESOLVE_URL) {
+                    parameter("trackId", track.id)
+                    parameter("spotifyUrl", spotifyUrl)
+                    parameter("title", track.title)
+                    parameter("artist", artists)
+                }
+                if (!response.status.isSuccess()) {
+                    logger.d { "[Resolve ${track.id}] local bridge returned HTTP ${response.status.value}" }
+                    return@withTimeoutOrNull null
+                }
+                val parsed = localBridgeJson.decodeFromString<LocalBridgeStreamResponse>(response.bodyAsText())
+                if (parsed.url.isBlank()) return@withTimeoutOrNull null
+                logger.i {
+                    "[Resolve ${track.id}] resolved via local Telegram bridge: " +
+                        "codec=${parsed.codec} container=${parsed.container}"
+                }
+                StreamInfo(
+                    url = parsed.url,
+                    protocol = StreamProtocol.PROGRESSIVE,
+                    codec = parsed.codec.ifBlank { "mp3" },
+                    container = parsed.container.ifBlank { "mp3" }
+                )
+            }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            logger.d { "[Resolve ${track.id}] local Telegram bridge unavailable: ${err.message}" }
+        }.getOrNull()
     }
 
     private fun noteResolved(trackId: String, pluginId: String, info: StreamInfo?) {
@@ -592,6 +710,17 @@ internal fun AudioStream.describeForLog(): String = when (this) {
  * Host plus the query params that identify a YouTube stream (itag, mime, clen = byte size, dur),
  * instead of the full signed URL.
  */
+private const val LOCAL_BRIDGE_RESOLVE_URL = "http://127.0.0.1:8765/resolve"
+private val LOCAL_BRIDGE_TIMEOUT = 65.seconds
+private val localBridgeJson = Json { ignoreUnknownKeys = true }
+
+@Serializable
+private data class LocalBridgeStreamResponse(
+    val url: String,
+    val codec: String = "mp3",
+    val container: String = "mp3"
+)
+
 internal fun urlSummary(url: String): String = runCatching {
     val parsed = io.ktor.http.Url(url)
     val keys = listOf("itag", "mime", "clen", "dur")

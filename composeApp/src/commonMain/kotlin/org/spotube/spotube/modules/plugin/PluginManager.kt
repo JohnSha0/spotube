@@ -137,6 +137,22 @@ interface AudioPluginSource {
      * plugin cannot find or resolve a stream for a track.
      */
     suspend fun fallbackAudioPlugin(excludePluginId: String): PluginService? = null
+
+    /**
+     * Ordered list of fallback audio plugin IDs to try when the primary plugin finds no stream.
+     * Defaults to empty; [PluginManager] orders studio/music plugins before NewPipe YouTube and others.
+     */
+    fun fallbackAudioPluginIds(excludePluginId: String): List<String> = emptyList()
+
+    /**
+     * Lazily gets or starts an audio plugin service by [pluginId] for fallback playback.
+     */
+    suspend fun getOrStartFallbackAudioPlugin(pluginId: String): PluginService? = null
+
+    /**
+     * Human-readable display name for an audio plugin [pluginId], or null if unknown.
+     */
+    fun audioPluginDisplayName(pluginId: String): String? = null
 }
 
 /** Narrow read-only view of the active scrobble plugin, used by consumers that only need
@@ -418,17 +434,48 @@ class PluginManager(
         filterSelectedPluginByType(PluginAbility.SCROBBLE)
 
     private val fallbackAudioMutex = Mutex()
-    private var cachedFallbackNewPipeService: PluginService? = null
+    private val cachedFallbackServices = mutableMapOf<String, PluginService>()
 
     override suspend fun fallbackAudioPlugin(excludePluginId: String): PluginService? {
-        if (excludePluginId == NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN.id) return null
-        ziplineServices.value?.values?.firstOrNull { it?.pluginId == NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN.id }?.let { return it }
+        val nextId = fallbackAudioPluginIds(excludePluginId).firstOrNull() ?: return null
+        return getOrStartFallbackAudioPlugin(nextId)
+    }
+
+    override fun fallbackAudioPluginIds(excludePluginId: String): List<String> {
+        val candidates = (audioPlugins.value + NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN)
+            .distinctBy { it.id }
+            .filter { it.id != excludePluginId }
+        return candidates
+            .sortedBy { fallbackPriorityRank(it) }
+            .map { it.id }
+    }
+
+    override suspend fun getOrStartFallbackAudioPlugin(pluginId: String): PluginService? {
+        ziplineServices.value?.values?.firstOrNull { it?.pluginId == pluginId }?.let { return it }
+        val entry = (audioPlugins.value + NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN)
+            .firstOrNull { it.id == pluginId } ?: return null
         return fallbackAudioMutex.withLock {
-            cachedFallbackNewPipeService ?: runCatching {
-                createService(NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN).also { it.start() }
+            cachedFallbackServices[pluginId] ?: runCatching {
+                createService(entry).also { it.start() }
             }.onFailure {
-                logger.e(it) { "Failed to start fallback NewPipe YouTube audio plugin" }
-            }.getOrNull()?.also { cachedFallbackNewPipeService = it }
+                logger.e(it) { "Failed to start fallback audio plugin ${entry.name} ($pluginId)" }
+            }.getOrNull()?.also { cachedFallbackServices[pluginId] = it }
+        }
+    }
+
+    override fun audioPluginDisplayName(pluginId: String): String? =
+        (audioPlugins.value + NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN)
+            .firstOrNull { it.id == pluginId }
+            ?.name
+
+    private fun fallbackPriorityRank(entry: PluginEntry): Int {
+        val key = "${entry.id} ${entry.name}".lowercase()
+        return when {
+            "jiosaavn" in key || "saavn" in key -> 0
+            "tidal" in key || "qobuz" in key || "deezer" in key -> 1
+            "soundcloud" in key || "bandcamp" in key -> 2
+            entry.id == NEWPIPE_YOUTUBE_BUILT_IN_PLUGIN.id -> 3
+            else -> 4
         }
     }
 

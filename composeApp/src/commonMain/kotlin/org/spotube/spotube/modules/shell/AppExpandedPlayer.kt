@@ -93,6 +93,7 @@ import com.composeunstyled.AnchorSide
 import org.spotube.spotube.modules.shell.output.AudioOutputButton
 import org.spotube.spotube.core.audioplayer.LoopState
 import org.spotube.spotube.core.audioplayer.QueueEntry
+import org.spotube.spotube.core.server.StreamingUrlRepository
 import org.spotube.spotube.core.jam.JamRole
 import org.spotube.spotube.core.jam.JamRoomService
 import org.spotube.spotube.core.navigation.NavigationCommands
@@ -195,9 +196,14 @@ fun AppExpandedPlayer(
     onSleepTimer: () -> Unit = {},
     audioPlayer: AudioPlayerInterface = koinInject(),
     audioPlayerQueue: AudioPlayerQueue = koinInject(),
+    streamingUrlRepository: StreamingUrlRepository = koinInject(),
     playerOptionsViewModel: PlayerOptionsViewModel = koinViewModel()
 ) {
     val playerUiState = rememberPlayerUiState(audioPlayer, audioPlayerQueue)
+    val resolvedSources by streamingUrlRepository.resolvedSources.collectAsState()
+    val activeTrackSource = (playerUiState.currentQueueEntry as? QueueEntry.StreamingTrack)
+        ?.track?.id
+        ?.let { resolvedSources[it] }
     val jamRoomService: JamRoomService = koinInject()
     val isJamGuest by jamRoomService.role
         .map { it == JamRole.Guest }
@@ -545,6 +551,16 @@ fun AppExpandedPlayer(
                         color = info.artistStyle.color,
                         textAlign = TextAlign.Center
                     )
+                    if (!activeTrackSource.isNullOrBlank()) {
+                        Text(
+                            text = "Source: $activeTrackSource",
+                            style = AppTheme.typography.labelSmall,
+                            color = AppTheme.colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
                 MillenniumIconButton(
                     onClick = onQueue,

@@ -252,6 +252,7 @@ private fun TrackDetailsDialog(
                 stringResource(Res.string.player_track_details_matched_source),
                 style = AppTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
+            DetailRow("Audio source", details.resolvedSourceName)
             val source = details.matchedSource
             if (details.isLoading) {
                 Text(stringResource(Res.string.player_track_details_loading_source), style = AppTheme.typography.bodySmall)

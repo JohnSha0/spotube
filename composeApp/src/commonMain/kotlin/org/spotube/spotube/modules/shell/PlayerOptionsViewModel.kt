@@ -54,6 +54,7 @@ import spotube.composeapp.generated.resources.player_track_details_streams_not_c
 data class PlayerTrackDetails(
     val track: MetadataTrack,
     val matchedSource: AudioSource.Basic? = null,
+    val resolvedSourceName: String? = null,
     val streams: List<AudioStream> = emptyList(),
     /** Stream picked by the current streaming format/quality preference. */
     val preferredStream: AudioStream? = null,
@@ -173,6 +174,8 @@ class PlayerOptionsViewModel(
                     val pluginId = pluginManager.selectedAudioPlugin.value?.pluginId
                     val matchedSource = pluginId?.let { matchedTracksRepository.getTrackSource(track, it) }
                     val cachedStream = streamingUrlRepository.getCachedStreamUrlEntry(track.id)
+                    val resolvedSourceName = streamingUrlRepository.resolvedSources.value[track.id]
+                        ?: cachedStream?.let { pluginManager.audioPluginDisplayName(it.pluginId) ?: it.pluginId }
                     val localCacheEntry = if (settings.enableMusicCaching) {
                         cacheManager.findCachedEntry(track.id)?.second
                     } else {
@@ -199,6 +202,7 @@ class PlayerOptionsViewModel(
                     PlayerTrackDetails(
                         track = track,
                         matchedSource = source,
+                        resolvedSourceName = resolvedSourceName,
                         streams = streams,
                         preferredStream = preferredStream,
                         activeStreamUrl = activeStreamUrl,
