@@ -343,13 +343,9 @@ class StreamingUrlRepository(
         }
 
         logger.i {
-            "[Resolve ${track.id}] all fallback plugins returned no stream; trying local Telegram bridge"
+            "[Resolve ${track.id}] all fallback plugins returned no stream"
         }
-        val bridgeResult = localFallbackResolver?.invoke(track) ?: resolveViaLocalBridge(track)
-        if (bridgeResult != null) {
-            recordResolvedSource(track.id, "Telegram Bot (@MakPlayMusicBot)")
-        }
-        return bridgeResult
+        return null
     }
 
     private suspend fun resolveViaLocalBridge(track: MetadataTrack): StreamInfo? {
