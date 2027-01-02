@@ -196,36 +196,7 @@ fun App(
     var showSupportDialog by remember { mutableStateOf(false) }
     var supportDialogIsReminder by remember { mutableStateOf(false) }
 
-    // Nudge the user to support the project at most once every seven days, unless they opted
-    // out in Settings. The first eligible launch after onboarding only records the baseline, so
-    // the prompt never appears right after the onboarding donation page.
-    LaunchedEffect(showOnboarding) {
-        if (showOnboarding) return@LaunchedEffect
-        // Read the persisted value rather than the collected state, whose initial value is the
-        // default (0) until DataStore has emitted once.
-        val current = settingsRepository.getCurrentSettings()
-        val now = Clock.System.now().toEpochMilliseconds()
-        // Development override: show the reminder on every launch, regardless of timing or the
-        // "Support reminders" toggle.
-        if (DebugConfig.FORCE_SUPPORT_REMINDER) {
-            supportDialogIsReminder = true
-            showSupportDialog = true
-            settingsRepository.updateSettings(
-                current.copy(lastSupportReminderEpochMs = now))
-            return@LaunchedEffect
-        }
-        if (!current.supportRemindersEnabled) return@LaunchedEffect
-        val last = current.lastSupportReminderEpochMs
-        if (last == 0L) {
-            settingsRepository.updateSettings(
-                current.copy(lastSupportReminderEpochMs = now))
-        } else if (now - last >= SupportReminderIntervalMillis) {
-            supportDialogIsReminder = true
-            showSupportDialog = true
-            settingsRepository.updateSettings(
-                current.copy(lastSupportReminderEpochMs = now))
-        }
-    }
+    // Automatic donation/support reminders are disabled in this custom build.
 
     val remoteControlService: RemoteControlService = koinInject()
     val requestLocalNetworkPermission =

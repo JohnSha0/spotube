@@ -208,6 +208,24 @@ internal fun LazyListScope.playbackSection(
                 }
             )
         }
+        add {
+            SwitchSettingCard(
+                title = stringResource(Res.string.settings_smart_shuffle_title),
+                subtitle = stringResource(Res.string.settings_smart_shuffle_subtitle),
+                icon = {
+                    SettingsItemIcon(
+                        FeatherIcons.Zap,
+                        stringResource(Res.string.settings_smart_shuffle_title)
+                    )
+                },
+                checked = settings.enableLikedSongsSmartShuffle,
+                onCheckedChange = { enabled ->
+                    settingsViewModel.updateSettings {
+                        copy(enableLikedSongsSmartShuffle = enabled)
+                    }
+                }
+            )
+        }
         addAll(remoteControlSettingCards(settings, settingsViewModel, requestLocalNetworkPermission))
         add {
             val error_whole_number = stringResource(Res.string.settings_error_whole_number)
