@@ -242,13 +242,60 @@ class DeviceAudioPlayerQueue(
         val normalizedStartPosition =
             if (mediaItems.isEmpty()) 0 else startPosition.coerceIn(0, mediaItems.lastIndex)
         logger.d { "Normalized start position: $startPosition -> $normalizedStartPosition" }
-        entryByMediaUrl.value = entriesByUrl(resolved)
-        priorityQueueUrlsState.value = emptyList()
+
+        // Spotify-style behavior: preserve any existing priority queue items when loading a new playlist.
+        val existingPriorityUrls = priorityQueueUrlsState.value.toSet()
+        val preservedPriorityItems: List<Pair<MediaItem, QueueEntry>> = if (existingPriorityUrls.isNotEmpty() && mediaItems.isNotEmpty()) {
+            val prevEntries = entryByMediaUrl.value
+            val prevPlaylist = audioPlayer.playlistFlow.value
+            val byUrl = prevPlaylist.associateBy { it.url }
+            val startUrl = mediaItems.getOrNull(normalizedStartPosition)?.url
+            priorityQueueUrlsState.value.mapNotNull { url ->
+                if (url == startUrl) return@mapNotNull null
+                val item = byUrl[url] ?: return@mapNotNull null
+                val entry = prevEntries[url] ?: return@mapNotNull null
+                item to entry
+            }
+        } else {
+            emptyList()
+        }
+
+        val finalMediaItems: List<MediaItem>
+        val finalEntriesMap: Map<String, QueueEntry>
+        val finalPriorityUrls: List<String>
+        if (preservedPriorityItems.isNotEmpty()) {
+            val preservedUrls = preservedPriorityItems.map { it.first.url }.toSet()
+            val newWithoutDupes = mediaItems.filterIndexed { idx, item ->
+                idx == normalizedStartPosition || item.url !in preservedUrls
+            }
+            val newStartIdx = newWithoutDupes.indexOfFirst { it.url == mediaItems[normalizedStartPosition].url }
+                .coerceAtLeast(0)
+            val insertAt = (newStartIdx + 1).coerceAtMost(newWithoutDupes.size)
+            finalMediaItems = buildList {
+                addAll(newWithoutDupes.subList(0, insertAt))
+                addAll(preservedPriorityItems.map { it.first })
+                addAll(newWithoutDupes.subList(insertAt, newWithoutDupes.size))
+            }
+            finalEntriesMap = entriesByUrl(resolved) + preservedPriorityItems.associate { it.first.url to it.second }
+            finalPriorityUrls = preservedPriorityItems.map { it.first.url }
+        } else {
+            finalMediaItems = mediaItems
+            finalEntriesMap = entriesByUrl(resolved)
+            finalPriorityUrls = emptyList()
+        }
+        val finalStartPosition = if (finalMediaItems.isEmpty()) 0 else {
+            val targetUrl = mediaItems.getOrNull(normalizedStartPosition)?.url
+            finalMediaItems.indexOfFirst { it.url == targetUrl }.takeIf { it >= 0 }
+                ?: normalizedStartPosition.coerceIn(0, finalMediaItems.lastIndex)
+        }
+
+        entryByMediaUrl.value = finalEntriesMap
+        priorityQueueUrlsState.value = finalPriorityUrls
         updateCollectionContext(collectionEntry)
-        audioPlayer.load(mediaItems, autoPlay, normalizedStartPosition)
-        pagerMutex.withLock { attachPager(pager, mediaItems.size) }
+        audioPlayer.load(finalMediaItems, autoPlay, finalStartPosition)
+        pagerMutex.withLock { attachPager(pager, finalMediaItems.size) }
         persistQueueStateIfReady()
-        if (pager != null && pager.hasMore && (mediaItems.size - normalizedStartPosition - 1) <= LAZY_LOOKAHEAD_THRESHOLD) {
+        if (pager != null && pager.hasMore && (finalMediaItems.size - finalStartPosition - 1) <= LAZY_LOOKAHEAD_THRESHOLD) {
             scheduleNextLazyBatch()
         }
         if (collectionEntry is QueueCollectionEntry.SavedTracks && entries.size > 1) {
@@ -695,7 +742,7 @@ class DeviceAudioPlayerQueue(
 
     private suspend fun injectLikedSongsEnhancedShuffle(initialEntries: List<QueueEntry>) {
         val settings = settingsProvider.settingsState.value ?: return
-        if (!settings.enableEndlessPlayback) return
+        if (!settings.enableLikedSongsSmartShuffle) return
         if (currentCollectionEntryState.value !is QueueCollectionEntry.SavedTracks) return
 
         val recentLikedTracks = initialEntries

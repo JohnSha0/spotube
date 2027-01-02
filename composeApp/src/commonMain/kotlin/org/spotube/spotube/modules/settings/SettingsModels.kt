@@ -66,6 +66,7 @@ data class UserSettings(
     val cacheFolder: String? = null,
     val cacheSizeLimitMB: Long = -1L,
     val enableEndlessPlayback: Boolean = true,
+    val enableLikedSongsSmartShuffle: Boolean = true,
     val playbackProxyServerPort: Int = 14769,
     /** Saved player volume (0..1), restored and persisted by `VolumePersistenceService`. */
     val playerVolume: Float = 1f,
@@ -125,7 +126,7 @@ data class UserSettings(
     val ignoredThemeUpdateVersions: Map<String, String> = emptyMap(),
 
     // Support
-    val supportRemindersEnabled: Boolean = true,
+    val supportRemindersEnabled: Boolean = false,
     val lastSupportReminderEpochMs: Long = 0L,
 
     // Lyrics

@@ -63,6 +63,7 @@ import org.spotube.spotube.modules.diagnostics.report.IssueReportController
 import org.spotube.spotube.modules.shell.show
 import org.spotube.spotube.resources.iconsax.Iconsax
 import org.spotube.spotube.resources.iconsax.IconsaxAddSquare
+import org.spotube.spotube.resources.iconsax.IconsaxNext
 import org.jetbrains.compose.resources.stringResource
 import spotube.composeapp.generated.resources.*
 
@@ -168,6 +169,15 @@ fun PlaylistScreen(
         onEdit = if (isOwner) viewModel::showEditPlaylist else null,
         extraActions = if (dataState != null && dataState.tracks.isNotEmpty()) {
             {
+                MillenniumIconButton(
+                    onClick = viewModel::playPlaylistNext,
+                    style = MillenniumIconButtonStyle.Quiet
+                ) {
+                    AppIcon(
+                        imageVector = Iconsax.IconsaxNext,
+                        contentDescription = stringResource(Res.string.playlist_add_to_priority_queue)
+                    )
+                }
                 MillenniumIconButton(
                     onClick = viewModel::showExportDialog,
                     style = MillenniumIconButtonStyle.Quiet

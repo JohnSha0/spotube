@@ -23,6 +23,7 @@ import co.touchlab.kermit.Logger
 import io.github.vinceglb.filekit.PlatformFile
 import org.spotube.plugin_interfaces.plugin_apis.metadata.track.MetadataTrack
 import org.spotube.spotube.core.audioplayer.AudioPlayerQueue
+import org.spotube.spotube.core.audioplayer.QueueCollectionEntry
 import org.spotube.spotube.core.audioplayer.QueueEntry
 import org.spotube.spotube.core.jam.JamParticipant
 import org.spotube.spotube.core.jam.JamRole
@@ -81,7 +82,9 @@ data class QueueContentUiState(
     val trackForOnlinePlaylistPicker: MetadataTrack? = null,
     val trackPathForLocalPlaylistPicker: String? = null,
     val localPlaylists: List<LocalPlaylist> = emptyList(),
-    val currentUserId: String? = null)
+    val currentUserId: String? = null,
+    val playingFromLabel: String? = null,
+    val isSavedTracksContext: Boolean = false)
 
 class PlayerQueueContentViewModel(
     private val audioPlayerQueue: AudioPlayerQueue,
@@ -193,9 +196,14 @@ class PlayerQueueContentViewModel(
         computedItems,
         reorderBuffer,
         queueFilterFlow,
-        combine(jamRoomService.role, audioPlayerQueue.lazyQueueProgressFlow, ::Pair),
+        combine(
+            jamRoomService.role,
+            audioPlayerQueue.lazyQueueProgressFlow,
+            audioPlayerQueue.currentCollectionEntryFlow,
+            ::Triple
+        ),
         combine(jamRoomService.participants, pickerStateFlow, ::Pair)
-    ) { items, buffer, filterQuery, (role, lazyProgress), (participants, picker) ->
+    ) { items, buffer, filterQuery, (role, lazyProgress, collectionEntry), (participants, picker) ->
         val normalizedFilter = filterQuery.trim().lowercase()
         val isFiltered = normalizedFilter.isNotBlank()
         val filtered = if (isFiltered) {
@@ -209,6 +217,12 @@ class PlayerQueueContentViewModel(
         }
         val hasStreaming = items.any { it.streamingTrack != null }
         val hasLocal = items.any { it.localTrackPath != null }
+        val playingFromLabel = when (collectionEntry) {
+            is QueueCollectionEntry.SavedTracks -> "Liked Songs"
+            is QueueCollectionEntry.Playlist -> "Playlist"
+            is QueueCollectionEntry.Album -> "Album"
+            null -> null
+        }
         QueueContentUiState(
             filterQuery = filterQuery,
             displayItems = buffer ?: filtered,
@@ -227,7 +241,9 @@ class PlayerQueueContentViewModel(
             trackForOnlinePlaylistPicker = picker.onlineTrack,
             trackPathForLocalPlaylistPicker = picker.localPath,
             localPlaylists = picker.localPlaylists,
-            currentUserId = picker.userId)
+            currentUserId = picker.userId,
+            playingFromLabel = playingFromLabel,
+            isSavedTracksContext = collectionEntry is QueueCollectionEntry.SavedTracks)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

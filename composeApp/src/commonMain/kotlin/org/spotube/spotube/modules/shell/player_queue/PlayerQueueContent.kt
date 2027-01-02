@@ -94,7 +94,11 @@ import org.spotube.spotube.resources.iconsax.IconsaxUserRemove
 import org.spotube.spotube.resources.iconsax.User
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import org.spotube.spotube.modules.settings.SettingsRepository
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import org.spotube.spotube.core.ui.theming.AppIcon
 import org.spotube.millennium.composables.MillenniumIconButton
 import org.spotube.millennium.composables.MillenniumIconButtonStyle
@@ -183,6 +187,16 @@ fun PlayerQueueContent(
                     )
                 }
             }
+            val playingFrom = state.playingFromLabel
+            if (playingFrom != null) {
+                Text(
+                    text = stringResource(Res.string.queue_playing_from, playingFrom),
+                    style = AppTheme.typography.labelMedium,
+                    color = AppTheme.colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(queueTheme.filterSpacing),
@@ -224,6 +238,33 @@ fun PlayerQueueContent(
                         }
                     }
                 }
+                val settingsRepo: SettingsRepository = koinInject()
+                val currentSettings by settingsRepo.userSettings.collectAsState()
+                val coroutineScope = rememberCoroutineScope()
+                if (state.isSavedTracksContext) {
+                    val smartShuffleOn = currentSettings.enableLikedSongsSmartShuffle
+                    val smartShuffleLabel = stringResource(
+                        if (smartShuffleOn) Res.string.queue_smart_shuffle_on else Res.string.queue_smart_shuffle_off
+                    )
+                    MillenniumTooltip(smartShuffleLabel) {
+                        MillenniumIconButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    settingsRepo.updateSettings(
+                                        currentSettings.copy(enableLikedSongsSmartShuffle = !smartShuffleOn)
+                                    )
+                                }
+                            },
+                            style = MillenniumIconButtonStyle.Quiet
+                        ) {
+                            AppIcon(
+                                Iconsax.IconsaxMusicFilter,
+                                contentDescription = smartShuffleLabel,
+                                tint = if (smartShuffleOn) AppTheme.colors.primary else AppTheme.colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 val platformType = remember { getPlatform().type }
                 if (platformType == PlatformType.Linux || platformType == PlatformType.MacOS) {
                     var cpuYielded by remember { mutableStateOf(false) }
@@ -256,6 +297,18 @@ fun PlayerQueueContent(
                 )
             } else {
 
+                val currentListIndex = remember(displayItems) {
+                    displayItems.indexOfFirst { it.isCurrent }
+                }
+                val firstPriorityListIndex = remember(displayItems) {
+                    displayItems.indexOfFirst { it.isPriority }
+                }
+                val firstNormalAfterPriorityIndex = remember(displayItems, currentListIndex, firstPriorityListIndex) {
+                    displayItems.indexOfFirst { item ->
+                        val idx = displayItems.indexOf(item)
+                        !item.isCurrent && !item.isPriority && (currentListIndex < 0 || idx > currentListIndex)
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -263,7 +316,43 @@ fun PlayerQueueContent(
                     state = lazyListState,
                     contentPadding = queueTheme.listPadding
                 ) {
-                    items(displayItems, key = { it.id }) { item ->
+                    items(displayItems.size, key = { displayItems[it].id }) { listIdx ->
+                        val item = displayItems[listIdx]
+                        if (!isFiltered) {
+                            when (listIdx) {
+                                currentListIndex -> {
+                                    Text(
+                                        text = stringResource(Res.string.queue_section_now_playing),
+                                        style = AppTheme.typography.labelLarge,
+                                        color = AppTheme.colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                                firstPriorityListIndex -> {
+                                    MillenniumSeparator(modifier = Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        text = stringResource(Res.string.queue_section_next_in_queue),
+                                        style = AppTheme.typography.labelLarge,
+                                        color = AppTheme.colors.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                                firstNormalAfterPriorityIndex -> {
+                                    if (firstPriorityListIndex >= 0 || currentListIndex >= 0) {
+                                        MillenniumSeparator(modifier = Modifier.padding(vertical = 4.dp))
+                                    }
+                                    val sourceName = state.playingFromLabel
+                                    if (sourceName != null) {
+                                        Text(
+                                            text = stringResource(Res.string.queue_section_next_from, sourceName),
+                                            style = AppTheme.typography.labelLarge,
+                                            color = AppTheme.colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         ReorderableItem(reorderableLazyListState, key = item.id) { isDragging ->
                             QueueItemRow(
                                 item = item,

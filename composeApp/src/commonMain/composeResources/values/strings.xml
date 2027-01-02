@@ -32,6 +32,15 @@
     <string name="queue_priority_badge">Queued</string>
     <string name="queue_yield_cpu">Yield CPU (nice +15)</string>
     <string name="queue_yield_cpu_done">CPU priority lowered (+15)</string>
+    <string name="queue_playing_from">Playing from “%1$s”</string>
+    <string name="queue_section_now_playing">Now playing</string>
+    <string name="queue_section_next_in_queue">Next in queue</string>
+    <string name="queue_section_next_from">Next from: %1$s</string>
+    <string name="queue_smart_shuffle_on">Smart Shuffle (Liked Songs): ON</string>
+    <string name="queue_smart_shuffle_off">Smart Shuffle (Liked Songs): OFF</string>
+    <string name="playlist_add_to_priority_queue">Add playlist to Priority Queue</string>
+    <string name="settings_smart_shuffle_title">Smart Shuffle in Liked Songs</string>
+    <string name="settings_smart_shuffle_subtitle">Mix recommended songs into your queue when playing Liked Songs</string>
     <string name="queue_go_to_artist">Go to artist</string>
     <string name="queue_filter_queue">Filter queue...</string>
     <string name="queue_no_queue_entries">No queue entries</string>

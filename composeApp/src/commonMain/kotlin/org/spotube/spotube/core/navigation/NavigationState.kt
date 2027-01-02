@@ -160,6 +160,7 @@ internal fun routeName(route: NavKey): String = route.toString().substringBefore
 
 class Navigator(val navigationState: NavigationState) : KoinComponent {
     val logger by injectLogger<Navigator>()
+    private val topLevelHistory = mutableListOf<NavKey>()
 
     init {
         noteScreen()
@@ -167,12 +168,17 @@ class Navigator(val navigationState: NavigationState) : KoinComponent {
 
     fun navigate(route: NavKey) {
         if (route in TOP_LEVEL_ROUTES) {
-            val targetStack = navigationState.backStacks[navigationState.topLevelRoute]
+            val previousTopLevel = navigationState.topLevelRoute
+            val targetStack = navigationState.backStacks[previousTopLevel]
             if (targetStack != null) {
                 // Clear everything except the very first entry (the root)
                 while (targetStack.size > 1) {
                     targetStack.removeLastOrNull()
                 }
+            }
+            if (route != previousTopLevel) {
+                topLevelHistory.remove(route)
+                topLevelHistory.add(previousTopLevel)
             }
             navigationState.topLevelRoute = route
             logger.v { "Navigating to top-level route: $route, cleared back stack: ${targetStack != null}" }
@@ -198,7 +204,8 @@ class Navigator(val navigationState: NavigationState) : KoinComponent {
             ?: error("Current back stack not found for route: ${navigationState.topLevelRoute}")
         val currentRoute = currentStack.last()
         if (currentRoute == navigationState.topLevelRoute) {
-            navigationState.topLevelRoute = navigationState.startRoute
+            val previousTab = topLevelHistory.removeLastOrNull()
+            navigationState.topLevelRoute = previousTab ?: navigationState.startRoute
         } else {
             currentStack.removeLastOrNull()
         }
