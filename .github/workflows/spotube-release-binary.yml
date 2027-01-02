@@ -612,6 +612,8 @@ jobs:
 
       - name: Download all artifacts
         uses: actions/download-artifact@v8
+        with:
+          path: release-artifacts
 
       - name: Create Release
         uses: softprops/action-gh-release@v3
@@ -628,16 +630,11 @@ jobs:
           draft: ${{ steps.vars.outputs.is_draft }}
           prerelease: ${{ steps.vars.outputs.is_prerelease }}
           files: |
-            android-apk/*.apk
-            linux-deb/*.deb
-            linux-rpm/*.rpm
-            linux-appimage/*.AppImage
-            linux-tarball/*.tar.xz
-            linux-deb-arm64/*.deb
-            linux-rpm-arm64/*.rpm
-            linux-appimage-arm64/*.AppImage
-            linux-tarball-arm64/*.tar.xz
-            windows-exe/*.exe
-            macos-dmg/*.dmg
-            macos-dmg-intel/*.dmg
-            ios-ipa/*.ipa
+            release-artifacts/**/*.apk
+            release-artifacts/**/*.deb
+            release-artifacts/**/*.rpm
+            release-artifacts/**/*.AppImage
+            release-artifacts/**/*.tar.xz
+            release-artifacts/**/*.exe
+            release-artifacts/**/*.dmg
+            release-artifacts/**/*.ipa
